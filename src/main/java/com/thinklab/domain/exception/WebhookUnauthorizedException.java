@@ -1,5 +1,7 @@
 package com.thinklab.domain.exception;
 
+import com.thinklab.kit.domain.BusinessException;
+
 /** Domain Exception: an inbound webhook did not present the connection secret. RFC 7807 mapping: HTTP 401 Unauthorized. */
 public class WebhookUnauthorizedException extends BusinessException {
 

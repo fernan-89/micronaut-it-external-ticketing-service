@@ -1,29 +1,25 @@
-package com.thinklab.infrastructure.adapter.in.web.handler;
+package com.thinklab.domain.exception;
 
-import com.thinklab.domain.exception.TicketLinkNotFoundException;
-import com.thinklab.domain.exception.DuplicateTicketLinkException;
-import com.thinklab.domain.exception.InvalidTicketLinkStatusException;
+import com.thinklab.kit.web.GlobalExceptionHandler;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
-import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class GlobalExceptionHandlerTest {
+class ErrorContractTest {
 
     private GlobalExceptionHandler exceptionHandler;
     private HttpRequest<?> request;
@@ -31,7 +27,7 @@ class GlobalExceptionHandlerTest {
 
     @BeforeEach
     void setUp() {
-        exceptionHandler = new GlobalExceptionHandler();
+        exceptionHandler = new GlobalExceptionHandler(List.of());
         request = Mockito.mock(HttpRequest.class);
         headers = Mockito.mock(HttpHeaders.class);
         Mockito.when(request.getPath()).thenReturn("/it-external-ticketing/v1/test");
@@ -99,64 +95,8 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("ConstraintViolationException maps to 400 with ERR-VALIDATION-00400")
-    void validation() {
-        assertProblem(exceptionHandler.handle(request, new ConstraintViolationException("Validation failed", Collections.emptySet())),
-                HttpStatus.BAD_REQUEST, "ERR-VALIDATION-00400");
-    }
-
-    @Test
-    @DisplayName("IllegalArgumentException (malformed identifier / domain guard) maps to 400")
-    void illegalArgument() {
-        Map<String, Object> body = assertProblem(exceptionHandler.handle(request, new IllegalArgumentException("Invalid UUID string: x")),
-                HttpStatus.BAD_REQUEST, "ERR-VALIDATION-00400");
-
-        assertTrue(body.get("detail").toString().contains("Invalid UUID string: x"));
-    }
-
-    @Test
-    @DisplayName("a value outside a fixed list is a 400 that never repeats the value")
-    void unknownEnumValueIsNotEchoed() {
-        Map<String, Object> body = assertProblem(exceptionHandler.handle(request, new IllegalArgumentException("No enum constant com.thinklab.X.password=hunter2")),
-                HttpStatus.BAD_REQUEST, "ERR-VALIDATION-00400");
-
-        assertTrue(body.get("detail").toString().contains("outside the allowed list"));
-        assertFalse(body.get("detail").toString().contains("hunter2"));
-    }
-
-    @Test
-    @DisplayName("an illegal argument without a message is still a 400")
-    void illegalArgumentWithoutMessage() {
-        assertProblem(exceptionHandler.handle(request, new IllegalArgumentException()), HttpStatus.BAD_REQUEST, "ERR-VALIDATION-00400");
-    }
-
-    @Test
-    @DisplayName("an unexpected technical failure maps to 500 with debug_info and no stack trace leak")
-    void generic() {
-        Map<String, Object> body = assertProblem(exceptionHandler.handle(request, new RuntimeException("Unexpected internal failure")),
-                HttpStatus.INTERNAL_SERVER_ERROR, "ERR-INTERNAL-00500");
-
-        assertEquals("RuntimeException: Unexpected internal failure", body.get("debug_info"));
-        assertEquals("An unexpected technical failure occurred within the processing pipeline.", body.get("detail"));
-    }
-
-    @Test
-    @DisplayName("the X-Trace-Id request header and the traceId attribute are both accepted as trace sources")
-    void traceSources() {
-        Mockito.when(headers.get("X-Trace-Id")).thenReturn("abc-123");
-        assertProblem(exceptionHandler.handle(request, new TicketLinkNotFoundException("x")), HttpStatus.NOT_FOUND, "ERR-ETK-00404");
-
-        Mockito.when(request.getAttribute(Mockito.eq("traceId"), Mockito.eq(String.class))).thenReturn(Optional.of("attr-trace"));
-        assertProblem(exceptionHandler.handle(request, new TicketLinkNotFoundException("x")), HttpStatus.NOT_FOUND, "ERR-ETK-00404");
-    }
-
-    @Test
-    @DisplayName("a trace id from the X-Trace-Id header is honoured and a blank one replaced")
-    void traceIdFromHeader() {
-        Mockito.when(headers.get("X-Trace-Id")).thenReturn("header-trace");
-        assertProblem(exceptionHandler.handle(request, new TicketLinkNotFoundException("x")), HttpStatus.NOT_FOUND, "ERR-ETK-00404");
-
-        Mockito.when(headers.get("X-Trace-Id")).thenReturn(" ");
+    @DisplayName("TicketLinkNotFoundException also accepts a message of its own")
+    void withItsOwnMessage() {
         assertProblem(exceptionHandler.handle(request, new TicketLinkNotFoundException("x")), HttpStatus.NOT_FOUND, "ERR-ETK-00404");
     }
 }
