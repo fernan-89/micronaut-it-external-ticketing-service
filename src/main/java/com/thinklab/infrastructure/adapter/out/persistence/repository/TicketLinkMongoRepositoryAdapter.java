@@ -1,11 +1,7 @@
 package com.thinklab.infrastructure.adapter.out.persistence.repository;
 
-import com.mongodb.ConnectionString;
-import com.mongodb.MongoClientSettings;
-import com.mongodb.MongoWriteException;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Updates;
-import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import com.thinklab.domain.exception.DuplicateTicketLinkException;
 import com.thinklab.domain.exception.InvalidTicketLinkStatusException;
@@ -16,11 +12,9 @@ import com.thinklab.domain.repository.TicketLinkRepository;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument.AuditEntryDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument.TicketLinkPersistenceMapper;
-import io.micronaut.context.annotation.Property;
+import com.thinklab.kit.data.MongoFailures;
+import com.thinklab.kit.data.ServiceDatabase;
 import jakarta.inject.Singleton;
-import org.bson.codecs.configuration.CodecRegistries;
-import org.bson.codecs.configuration.CodecRegistry;
-import org.bson.codecs.pojo.PojoCodecProvider;
 import org.bson.conversions.Bson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +24,6 @@ import reactor.core.publisher.Mono;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -47,22 +40,14 @@ public class TicketLinkMongoRepositoryAdapter implements TicketLinkRepository {
     private static final String FIELD_ORGANISATION = "organisationId";
     private static final String FIELD_STATUS = "status";
 
-    private static final CodecRegistry POJO_CODEC_REGISTRY = CodecRegistries.fromRegistries(
-            MongoClientSettings.getDefaultCodecRegistry(),
-            CodecRegistries.fromProviders(PojoCodecProvider.builder().automatic(true).build())
-    );
+    private final ServiceDatabase database;
 
-    private final MongoClient mongoClient;
-    private final String database;
-
-    public TicketLinkMongoRepositoryAdapter(MongoClient mongoClient, @Property(name = "mongodb.uri") String mongoUri) {
-        this.mongoClient = mongoClient;
-        String configured = new ConnectionString(Objects.requireNonNull(mongoUri, "mongodb.uri cannot be null.")).getDatabase();
-        this.database = configured != null ? configured : ConnectionMongoRepositoryAdapter.DEFAULT_DATABASE;
+    public TicketLinkMongoRepositoryAdapter(ServiceDatabase database) {
+        this.database = database;
     }
 
     private MongoCollection<TicketLinkDocument> getCollection() {
-        return mongoClient.getDatabase(database).getCollection(COLLECTION_NAME, TicketLinkDocument.class).withCodecRegistry(POJO_CODEC_REGISTRY);
+        return database.collection(COLLECTION_NAME, TicketLinkDocument.class);
     }
 
     @Override
@@ -71,8 +56,7 @@ public class TicketLinkMongoRepositoryAdapter implements TicketLinkRepository {
 
         return Mono.from(getCollection().insertOne(TicketLinkPersistenceMapper.toDocument(link)))
                 .map(result -> link)
-                .onErrorMap(MongoWriteException.class, error -> error.getError().getCode() == ConnectionMongoRepositoryAdapter.DUPLICATE_KEY
-                        ? new DuplicateTicketLinkException("This " + link.getSubjectType() + " is already linked to that connection.") : error);
+                .onErrorMap(MongoFailures::isDuplicateKey, error -> new DuplicateTicketLinkException("This " + link.getSubjectType() + " is already linked to that connection."));
     }
 
     @Override
@@ -127,7 +111,6 @@ public class TicketLinkMongoRepositoryAdapter implements TicketLinkRepository {
                 .flatMap(result -> result.getMatchedCount() == 0
                         ? Mono.error(new InvalidTicketLinkStatusException("TicketLink was changed by someone else while this change was being recorded; read it again and retry."))
                         : Mono.<Void>empty())
-                .onErrorMap(MongoWriteException.class, error -> error.getError().getCode() == ConnectionMongoRepositoryAdapter.DUPLICATE_KEY
-                        ? new DuplicateTicketLinkException("That provider ticket is already linked to another item.") : error);
+                .onErrorMap(MongoFailures::isDuplicateKey, error -> new DuplicateTicketLinkException("That provider ticket is already linked to another item."));
     }
 }

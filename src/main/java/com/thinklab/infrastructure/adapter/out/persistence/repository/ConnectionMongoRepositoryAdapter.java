@@ -1,11 +1,7 @@
 package com.thinklab.infrastructure.adapter.out.persistence.repository;
 
-import com.mongodb.ConnectionString;
-import com.mongodb.MongoClientSettings;
-import com.mongodb.MongoWriteException;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Updates;
-import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import com.thinklab.domain.exception.DuplicateConnectionException;
 import com.thinklab.domain.exception.InvalidConnectionStatusException;
@@ -16,11 +12,9 @@ import com.thinklab.domain.repository.ConnectionRepository;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.ConnectionDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.ConnectionDocument.AuditEntryDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.ConnectionDocument.ConnectionPersistenceMapper;
-import io.micronaut.context.annotation.Property;
+import com.thinklab.kit.data.MongoFailures;
+import com.thinklab.kit.data.ServiceDatabase;
 import jakarta.inject.Singleton;
-import org.bson.codecs.configuration.CodecRegistries;
-import org.bson.codecs.configuration.CodecRegistry;
-import org.bson.codecs.pojo.PojoCodecProvider;
 import org.bson.conversions.Bson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,7 +22,6 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Instant;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -40,29 +33,19 @@ import java.util.UUID;
 public class ConnectionMongoRepositoryAdapter implements ConnectionRepository {
 
     private static final Logger log = LoggerFactory.getLogger(ConnectionMongoRepositoryAdapter.class);
-    static final String DEFAULT_DATABASE = "thinklab_it_external_ticketing_db";
     static final String COLLECTION_NAME = "connections";
-    static final int DUPLICATE_KEY = 11000;
     private static final String FIELD_ID = "_id";
     private static final String FIELD_ORGANISATION = "organisationId";
     private static final String FIELD_STATUS = "status";
 
-    private static final CodecRegistry POJO_CODEC_REGISTRY = CodecRegistries.fromRegistries(
-            MongoClientSettings.getDefaultCodecRegistry(),
-            CodecRegistries.fromProviders(PojoCodecProvider.builder().automatic(true).build())
-    );
+    private final ServiceDatabase database;
 
-    private final MongoClient mongoClient;
-    private final String database;
-
-    public ConnectionMongoRepositoryAdapter(MongoClient mongoClient, @Property(name = "mongodb.uri") String mongoUri) {
-        this.mongoClient = mongoClient;
-        String configured = new ConnectionString(Objects.requireNonNull(mongoUri, "mongodb.uri cannot be null.")).getDatabase();
-        this.database = configured != null ? configured : DEFAULT_DATABASE;
+    public ConnectionMongoRepositoryAdapter(ServiceDatabase database) {
+        this.database = database;
     }
 
     private MongoCollection<ConnectionDocument> getCollection() {
-        return mongoClient.getDatabase(database).getCollection(COLLECTION_NAME, ConnectionDocument.class).withCodecRegistry(POJO_CODEC_REGISTRY);
+        return database.collection(COLLECTION_NAME, ConnectionDocument.class);
     }
 
     @Override
@@ -71,8 +54,7 @@ public class ConnectionMongoRepositoryAdapter implements ConnectionRepository {
 
         return Mono.from(getCollection().insertOne(ConnectionPersistenceMapper.toDocument(connection)))
                 .map(result -> connection)
-                .onErrorMap(MongoWriteException.class, error -> error.getError().getCode() == DUPLICATE_KEY
-                        ? new DuplicateConnectionException("A connection named '" + connection.getName() + "' already exists in this organisation.") : error);
+                .onErrorMap(MongoFailures::isDuplicateKey, error -> new DuplicateConnectionException("A connection named '" + connection.getName() + "' already exists in this organisation."));
     }
 
     @Override
@@ -119,7 +101,6 @@ public class ConnectionMongoRepositoryAdapter implements ConnectionRepository {
                 .flatMap(result -> result.getMatchedCount() == 0
                         ? Mono.error(new InvalidConnectionStatusException("Connection was changed by someone else while this change was being recorded; read it again and retry."))
                         : Mono.<Void>empty())
-                .onErrorMap(MongoWriteException.class, error -> error.getError().getCode() == DUPLICATE_KEY
-                        ? new DuplicateConnectionException("A connection named '" + connection.getName() + "' already exists in this organisation.") : error);
+                .onErrorMap(MongoFailures::isDuplicateKey, error -> new DuplicateConnectionException("A connection named '" + connection.getName() + "' already exists in this organisation."));
     }
 }
