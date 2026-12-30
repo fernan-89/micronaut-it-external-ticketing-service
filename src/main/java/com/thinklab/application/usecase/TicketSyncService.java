@@ -78,7 +78,7 @@ public class TicketSyncService {
                 .onErrorResume(ExternalTicketingException.class, failure -> {
                     log.warn("[USE CASE] The provider could not create the ticket for link {}: {}", link.getId(), failure.getMessage());
                     var entry = link.markCreateFailed(failure.getMessage(), executor);
-                    return linkRepository.save(link, before, entry).then(Mono.error(failure));
+                    return linkRepository.save(link, before, entry).then(Mono.error(failure.toCaller()));
                 });
     }
 
@@ -102,7 +102,7 @@ public class TicketSyncService {
                 .onErrorResume(ExternalTicketingException.class, failure -> {
                     log.warn("[USE CASE] The provider refused the push for link {}: {}", link.getId(), failure.getMessage());
                     var entry = link.recordPushFailure(failure.getMessage(), executor);
-                    return linkRepository.save(link, LinkStatus.LINKED, entry).then(Mono.error(failure));
+                    return linkRepository.save(link, LinkStatus.LINKED, entry).then(Mono.error(failure.toCaller()));
                 });
     }
 }

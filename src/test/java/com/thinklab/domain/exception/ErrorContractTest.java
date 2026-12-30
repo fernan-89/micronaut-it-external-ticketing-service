@@ -87,8 +87,10 @@ class ErrorContractTest {
                 HttpStatus.FORBIDDEN, "ERR-ETK-00403");
         assertTrue(String.valueOf(denied.get("detail")).contains("IT staff"));
         assertProblem(exceptionHandler.handle(request, new com.thinklab.domain.exception.WebhookUnauthorizedException("bad token")), HttpStatus.UNAUTHORIZED, "ERR-ETK-00401");
-        assertProblem(exceptionHandler.handle(request, new com.thinklab.domain.exception.ExternalTicketingException("Jira refused creating the issue (HTTP 500).")),
+        assertProblem(exceptionHandler.handle(request, new com.thinklab.domain.exception.ExternalTicketingException("Jira refused creating the issue (HTTP 401).").toCaller()),
                 HttpStatus.BAD_GATEWAY, "ERR-ETK-00502");
+        assertProblem(exceptionHandler.handle(request, com.thinklab.domain.exception.ExternalTicketingException.notAnswering("Jira", "Jira could not be reached for reading.").toCaller()),
+                HttpStatus.SERVICE_UNAVAILABLE, "ERR-DEPENDENCY-00503");
         assertProblem(exceptionHandler.handle(request, new com.thinklab.domain.exception.PlatformActionRefusedException("no")), HttpStatus.CONFLICT, "ERR-ETK-00409");
         assertProblem(exceptionHandler.handle(request, new com.thinklab.domain.exception.DuplicateConnectionException("dup")), HttpStatus.CONFLICT, "ERR-ETK-00409");
         assertProblem(exceptionHandler.handle(request, new com.thinklab.domain.exception.InvalidConnectionStatusException("no")), HttpStatus.CONFLICT, "ERR-ETK-00409");

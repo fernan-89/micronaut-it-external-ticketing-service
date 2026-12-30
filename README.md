@@ -40,7 +40,7 @@ security on, comes from the verified token.
 | connection/control | `PUT /it-external-ticketing/v1/connection/{id}/control/enable` and `.../disable` |
 | connection/check/execute | `PUT /it-external-ticketing/v1/connection/{id}/check/execute` (are the variables set, does the provider answer; never fails because the provider is down) |
 | connection/audit-log/retrieve | `GET /it-external-ticketing/v1/connection/{id}/audit-log/retrieve` |
-| initiate | `POST /it-external-ticketing/v1/initiate` `{"connectionId":"<uuid>","subjectType":"INCIDENT","subjectId":"<uuid>"}` (201, creates the ticket; 502 if the provider fails, the link stays `FAILED`) |
+| initiate | `POST /it-external-ticketing/v1/initiate` `{"connectionId":"<uuid>","subjectType":"INCIDENT","subjectId":"<uuid>"}` (201, creates the ticket; 503 if the provider does not answer and 502 if it refuses; either way the link stays `FAILED`) |
 | retrieve | `GET /it-external-ticketing/v1/{id}/retrieve` |
 | retrieve (collection) | `GET /it-external-ticketing/v1/retrieve?connectionId=&subjectType=&subjectId=&status=`: comes in parts, newest first, 100 at a time and at most 500 with `limit`, the address of the next one in the `Link` header (kit ADR-018) |
 | sync/execute | `PUT /it-external-ticketing/v1/{id}/sync/execute` (creates a missing ticket, pushes the changed status and the new public comments) |
@@ -71,7 +71,8 @@ curl -X POST http://localhost:8102/it-external-ticketing/v1/initiate -H "X-Tenan
 | `ERR-ETK-00403` | 403 | A REQUESTER used the connector (ADR-032) |
 | `ERR-ETK-00404` | 404 | Connection, link or platform item not found (another tenant's answers the same) |
 | `ERR-ETK-00409` | 409 | Duplicate name or link, illegal transition, a disabled connection, a variable not set, the platform refusing an action, or the record changed while the write was applied (retry) |
-| `ERR-ETK-00502` | 502 | The provider refused or could not be reached (the message names the operation and status, never the response body) |
+| `ERR-ETK-00502` | 502 | The provider refused (the message names the operation and status, never the response body) |
+| `ERR-DEPENDENCY-00503` | 503 | The provider, another service or the database is not answering; try again (`Retry-After`). The link records the operation and the status |
 | `ERR-VALIDATION-00400` | 400 | Payload/header/identifier validation failure (unsafe URL, bad variable name, bad webhook payload...) |
 | `ERR-INTERNAL-00500` | 500 | Unexpected technical failure |
 
