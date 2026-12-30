@@ -23,6 +23,7 @@ import com.thinklab.domain.port.PlatformItemsPort.PlatformItem;
 import com.thinklab.domain.port.SecretResolverPort;
 import com.thinklab.domain.repository.ConnectionRepository;
 import com.thinklab.domain.repository.TicketLinkRepository;
+import com.thinklab.kit.domain.DependencyUnavailableException;
 import com.thinklab.kit.domain.HashServicePort;
 import com.thinklab.kit.page.Page;
 import com.thinklab.kit.page.PageRequest;
@@ -144,14 +145,14 @@ class TicketLinkUseCaseTest {
     }
 
     @Test
-    @DisplayName("a provider failure at creation leaves the link FAILED (retryable) and tells the caller")
+    @DisplayName("a provider that is down at creation leaves the link FAILED (retryable), records what happened and tells the caller to try again")
     void createFailure() {
         secretIs("Basic abc");
         itemIs(item("NEW"));
-        when(jira.createTicket(any(), any(), any())).thenReturn(Mono.error(new ExternalTicketingException("Jira refused creating the issue (HTTP 500).")));
+        when(jira.createTicket(any(), any(), any())).thenReturn(Mono.error(ExternalTicketingException.notAnswering("Jira", "Jira refused creating the issue (HTTP 500).")));
         TicketLink link = pending();
 
-        StepVerifier.create(sync.sync(link, connection, "op")).expectError(ExternalTicketingException.class).verify();
+        StepVerifier.create(sync.sync(link, connection, "op")).expectError(DependencyUnavailableException.class).verify();
 
         assertEquals(LinkStatus.FAILED, link.getStatus());
         assertTrue(link.getLastError().contains("500"));

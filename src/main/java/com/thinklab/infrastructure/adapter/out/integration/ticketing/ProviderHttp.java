@@ -1,6 +1,7 @@
 package com.thinklab.infrastructure.adapter.out.integration.ticketing;
 
 import com.thinklab.domain.exception.ExternalTicketingException;
+import com.thinklab.kit.client.DependencyFailures;
 import io.micronaut.core.type.Argument;
 import io.micronaut.http.HttpMethod;
 import io.micronaut.http.HttpRequest;
@@ -46,10 +47,11 @@ public class ProviderHttp {
                 .onErrorMap(error -> !(error instanceof ExternalTicketingException), error -> {
                     if (error instanceof HttpClientResponseException http) {
                         log.warn("[INTEGRATION] {} refused {}: HTTP {}", provider, operation, http.getStatus().getCode());
-                        return new ExternalTicketingException(provider + " refused " + operation + " (HTTP " + http.getStatus().getCode() + ").");
+                        String message = provider + " refused " + operation + " (HTTP " + http.getStatus().getCode() + ").";
+                        return DependencyFailures.isUnavailable(http) ? ExternalTicketingException.notAnswering(provider, message) : new ExternalTicketingException(message);
                     }
                     log.warn("[INTEGRATION] {} could not be reached for {}: {}", provider, operation, error.getClass().getSimpleName());
-                    return new ExternalTicketingException(provider + " could not be reached for " + operation + ".");
+                    return ExternalTicketingException.notAnswering(provider, provider + " could not be reached for " + operation + ".");
                 });
     }
 }

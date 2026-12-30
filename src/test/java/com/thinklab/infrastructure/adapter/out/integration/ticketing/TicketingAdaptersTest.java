@@ -12,6 +12,7 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +32,7 @@ import java.util.function.Function;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -122,24 +124,35 @@ class TicketingAdaptersTest {
     }
 
     @Test
-    @DisplayName("a provider refusal names the operation and the status, never the response body; an unreachable provider says so")
+    @DisplayName("a provider refusal names the operation and the status, never the response body; one that is unreachable or fails on its side is told to the caller as a 503")
     void httpErrors() {
         HttpResponse<Object> unauthorized = HttpResponse.status(HttpStatus.UNAUTHORIZED).body(Map.of("secret", "echoed-credentials"));
         when(client.exchange(any(HttpRequest.class), any(Argument.class)))
                 .thenReturn(Mono.error(new HttpClientResponseException("boom echoed-credentials", unauthorized)))
-                .thenReturn(Mono.error(new IllegalStateException("connect refused echoed-credentials")))
+                .thenReturn(Mono.error(new HttpClientException("connect refused echoed-credentials")))
+                .thenReturn(Mono.error(new HttpClientResponseException("boom echoed-credentials", HttpResponse.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("secret", "echoed-credentials")))))
                 .thenReturn(Mono.error(new ExternalTicketingException("already ours")));
 
         StepVerifier.create(realHttp.call("Jira", "creating the issue", HttpMethod.POST, "u", "a", Map.of()))
                 .expectErrorSatisfies(error -> {
                     assertTrue(error instanceof ExternalTicketingException);
                     assertEquals("Jira refused creating the issue (HTTP 401).", error.getMessage());
+                    assertSame(error, ((ExternalTicketingException) error).toCaller());
                     assertFalse(error.getMessage().contains("echoed"));
                 }).verify();
         StepVerifier.create(realHttp.call("Jira", "reading", HttpMethod.GET, "u", "a", null))
                 .expectErrorSatisfies(error -> {
                     assertEquals("Jira could not be reached for reading.", error.getMessage());
                     assertFalse(error.getMessage().contains("echoed"));
+                    assertEquals("ERR-DEPENDENCY-00503", ((ExternalTicketingException) error).toCaller().getErrorCode());
+                }).verify();
+        StepVerifier.create(realHttp.call("Jira", "reading", HttpMethod.GET, "u", "a", null))
+                .expectErrorSatisfies(error -> {
+                    assertEquals("Jira refused reading (HTTP 500).", error.getMessage());
+                    var told = ((ExternalTicketingException) error).toCaller();
+                    assertEquals("Jira is not answering right now. Try again in a moment.", told.getMessage());
+                    assertSame(error, told.getCause());
+                    assertNull(error.getCause(), "the provider's own words stay out of the log");
                 }).verify();
         StepVerifier.create(realHttp.call("Jira", "reading", HttpMethod.GET, "u", "a", null)).expectErrorMessage("already ours").verify();
     }
