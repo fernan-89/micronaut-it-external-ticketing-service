@@ -24,6 +24,8 @@ import com.thinklab.domain.port.SecretResolverPort;
 import com.thinklab.domain.repository.ConnectionRepository;
 import com.thinklab.domain.repository.TicketLinkRepository;
 import com.thinklab.kit.domain.HashServicePort;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +33,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -354,15 +355,15 @@ class TicketLinkUseCaseTest {
         TicketLink link = linked();
         when(linkRepository.findById(link.getId(), org)).thenReturn(Mono.just(link));
         TicketLinkRepository.Filter filter = new TicketLinkRepository.Filter(null, null, subject, null);
-        when(linkRepository.findAll(org, filter)).thenReturn(Flux.just(link));
+        when(linkRepository.findAll(org, filter, PageRequest.first())).thenReturn(Mono.just(new Page<>(List.of(link), null)));
 
         StepVerifier.create(new RetrieveTicketLinkUseCase(linkRepository).execute(link.getId(), org, "AGENT")).assertNext(r -> assertEquals(1, r.syncedComments() + 1)).verifyComplete();
-        StepVerifier.create(new RetrieveTicketLinksUseCase(linkRepository).execute(org, filter, "AGENT")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(new RetrieveTicketLinksUseCase(linkRepository).execute(org, filter, "AGENT", PageRequest.first()).flatMapIterable(Page::items)).expectNextCount(1).verifyComplete();
         StepVerifier.create(new RetrieveTicketLinkAuditLogUseCase(linkRepository).execute(link.getId(), org, "AGENT"))
                 .assertNext(entries -> assertEquals(2, entries.size())).verifyComplete();
 
         StepVerifier.create(new RetrieveTicketLinkUseCase(linkRepository).execute(link.getId(), org, "REQUESTER")).expectError(IntegrationAccessDeniedException.class).verify();
-        StepVerifier.create(new RetrieveTicketLinksUseCase(linkRepository).execute(org, filter, "REQUESTER")).expectError(IntegrationAccessDeniedException.class).verify();
+        StepVerifier.create(new RetrieveTicketLinksUseCase(linkRepository).execute(org, filter, "REQUESTER", PageRequest.first()).flatMapIterable(Page::items)).expectError(IntegrationAccessDeniedException.class).verify();
         StepVerifier.create(new RetrieveTicketLinkAuditLogUseCase(linkRepository).execute(link.getId(), org, "REQUESTER")).expectError(IntegrationAccessDeniedException.class).verify();
         UUID missing = UUID.randomUUID();
         when(linkRepository.findById(missing, org)).thenReturn(Mono.empty());

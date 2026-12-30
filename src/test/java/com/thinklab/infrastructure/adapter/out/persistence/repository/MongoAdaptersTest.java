@@ -24,6 +24,9 @@ import com.thinklab.infrastructure.adapter.out.persistence.entity.ConnectionDocu
 import com.thinklab.infrastructure.adapter.out.persistence.entity.ConnectionDocument.ConnectionPersistenceMapper;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument.TicketLinkPersistenceMapper;
+import com.thinklab.kit.data.ServiceDatabase;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import org.bson.BsonDocument;
 import org.bson.BsonObjectId;
 import org.bson.Document;
@@ -42,6 +45,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Answers.RETURNS_SELF;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -72,7 +76,8 @@ class MongoAdaptersTest {
         when(client.getDatabase("thinklab_it_external_ticketing_db")).thenReturn(database);
         when(database.getCollection("connections", ConnectionDocument.class)).thenReturn(connections);
         when(database.getCollection("ticket_links", TicketLinkDocument.class)).thenReturn(links);
-        when(database.getCollection("processed_events")).thenReturn(events);
+        when(database.getCollection("processed_events", Document.class)).thenReturn(events);
+        when(events.withCodecRegistry(any())).thenReturn(events);
         when(connections.withCodecRegistry(any())).thenReturn(connections);
         when(links.withCodecRegistry(any())).thenReturn(links);
     }
@@ -92,7 +97,7 @@ class MongoAdaptersTest {
     }
 
     private <T> void finds(MongoCollection<T> collection, java.util.function.Function<Object, T> toDocument, Object... found) {
-        FindPublisher<T> publisher = mock(FindPublisher.class);
+        FindPublisher<T> publisher = mock(FindPublisher.class, RETURNS_SELF);
         when(collection.find(any(Bson.class))).thenReturn(publisher);
         when(publisher.first()).thenReturn(publisher);
         doAnswer(invocation -> {
@@ -110,7 +115,7 @@ class MongoAdaptersTest {
         Connection connection = connection();
         when(connections.insertOne(any(ConnectionDocument.class))).thenReturn(Mono.just(InsertOneResult.acknowledged(new BsonObjectId(new ObjectId()))));
         finds(connections, found -> ConnectionPersistenceMapper.toDocument((Connection) found), connection);
-        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(client, URI);
+        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(connection)).expectNext(connection).verifyComplete();
         StepVerifier.create(adapter.findById(connection.getId(), org)).assertNext(found -> assertEquals(connection.getId(), found.getId())).verifyComplete();
@@ -127,18 +132,18 @@ class MongoAdaptersTest {
     @DisplayName("connections: existsByName counts within the organisation")
     void connectionExists() {
         when(connections.countDocuments(any(Bson.class))).thenReturn(Mono.just(1L)).thenReturn(Mono.just(0L));
-        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(client, URI);
+        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.existsByName("Jira", org)).expectNext(true).verifyComplete();
         StepVerifier.create(adapter.existsByName("Jira", org)).expectNext(false).verifyComplete();
     }
 
     @Test
-    @DisplayName("connections: the unique index's duplicate key is a 409 of the domain; another write error passes through; the URI may omit the database")
+    @DisplayName("connections: the unique index's duplicate key is a 409 of the domain; another write error passes through")
     void connectionDuplicates() {
         Connection connection = connection();
         when(connections.insertOne(any(ConnectionDocument.class))).thenReturn(Mono.error(writeError(11000))).thenReturn(Mono.error(writeError(1)));
-        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(client, "mongodb://localhost:27017");
+        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(connection)).expectError(DuplicateConnectionException.class).verify();
         StepVerifier.create(adapter.create(connection)).expectError(MongoWriteException.class).verify();
@@ -154,7 +159,7 @@ class MongoAdaptersTest {
                 .thenReturn(Mono.just(UpdateResult.acknowledged(0, 0L, null)))
                 .thenReturn(Mono.error(writeError(11000)))
                 .thenReturn(Mono.error(writeError(2)));
-        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(client, URI);
+        ConnectionMongoRepositoryAdapter adapter = new ConnectionMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.save(connection, ConnectionStatus.ACTIVE, entry)).verifyComplete();
         StepVerifier.create(adapter.save(connection, ConnectionStatus.ACTIVE, entry)).expectError(InvalidConnectionStatusException.class).verify();
@@ -174,13 +179,13 @@ class MongoAdaptersTest {
         TicketLink link = link();
         when(links.insertOne(any(TicketLinkDocument.class))).thenReturn(Mono.just(InsertOneResult.acknowledged(new BsonObjectId(new ObjectId()))));
         finds(links, found -> TicketLinkPersistenceMapper.toDocument((TicketLink) found), link);
-        TicketLinkMongoRepositoryAdapter adapter = new TicketLinkMongoRepositoryAdapter(client, "mongodb://localhost:27017");
+        TicketLinkMongoRepositoryAdapter adapter = new TicketLinkMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(link)).expectNext(link).verifyComplete();
         StepVerifier.create(adapter.findById(link.getId(), org)).assertNext(found -> assertEquals(link.getId(), found.getId())).verifyComplete();
         StepVerifier.create(adapter.findByExternalId(link.getConnectionId(), "ITSM-1", org)).expectNextCount(1).verifyComplete();
-        StepVerifier.create(adapter.findAll(org, new Filter(UUID.randomUUID(), SubjectType.INCIDENT, UUID.randomUUID(), LinkStatus.LINKED))).expectNextCount(1).verifyComplete();
-        StepVerifier.create(adapter.findAll(org, new Filter(null, null, null, null))).expectNextCount(1).verifyComplete();
+        StepVerifier.create(adapter.findAll(org, new Filter(UUID.randomUUID(), SubjectType.INCIDENT, UUID.randomUUID(), LinkStatus.LINKED), PageRequest.first()).flatMapIterable(Page::items)).expectNextCount(1).verifyComplete();
+        StepVerifier.create(adapter.findAll(org, new Filter(null, null, null, null), PageRequest.first()).flatMapIterable(Page::items)).expectNextCount(1).verifyComplete();
 
         ArgumentCaptor<Bson> filter = ArgumentCaptor.forClass(Bson.class);
         verify(links, times(4)).find(filter.capture());
@@ -197,7 +202,7 @@ class MongoAdaptersTest {
     void linkDuplicates() {
         TicketLink link = link();
         when(links.insertOne(any(TicketLinkDocument.class))).thenReturn(Mono.error(writeError(11000))).thenReturn(Mono.error(writeError(1)));
-        TicketLinkMongoRepositoryAdapter adapter = new TicketLinkMongoRepositoryAdapter(client, URI);
+        TicketLinkMongoRepositoryAdapter adapter = new TicketLinkMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.create(link)).expectError(DuplicateTicketLinkException.class).verify();
         StepVerifier.create(adapter.create(link)).expectError(MongoWriteException.class).verify();
@@ -213,7 +218,7 @@ class MongoAdaptersTest {
                 .thenReturn(Mono.just(UpdateResult.acknowledged(0, 0L, null)))
                 .thenReturn(Mono.error(writeError(11000)))
                 .thenReturn(Mono.error(writeError(2)));
-        TicketLinkMongoRepositoryAdapter adapter = new TicketLinkMongoRepositoryAdapter(client, URI);
+        TicketLinkMongoRepositoryAdapter adapter = new TicketLinkMongoRepositoryAdapter(new ServiceDatabase(client, URI));
 
         StepVerifier.create(adapter.save(link, LinkStatus.LINKED, entry)).verifyComplete();
         StepVerifier.create(adapter.save(link, LinkStatus.LINKED, entry)).expectError(InvalidTicketLinkStatusException.class).verify();
@@ -234,7 +239,7 @@ class MongoAdaptersTest {
                 .thenReturn(Mono.just(InsertOneResult.acknowledged(new BsonObjectId(new ObjectId()))))
                 .thenReturn(Mono.error(writeError(11000)))
                 .thenReturn(Mono.error(writeError(1)));
-        ProcessedEventMongoRepositoryAdapter adapter = new ProcessedEventMongoRepositoryAdapter(client, URI);
+        ProcessedEventMongoRepositoryAdapter adapter = new ProcessedEventMongoRepositoryAdapter(new ServiceDatabase(client, URI));
         UUID connectionId = UUID.randomUUID();
 
         StepVerifier.create(adapter.markProcessed(connectionId, "evt-1")).expectNext(true).verifyComplete();
@@ -249,10 +254,10 @@ class MongoAdaptersTest {
     }
 
     @Test
-    @DisplayName("events: the database falls back to the service default when the URI has none")
-    void processedEventsDefaultDatabase() {
+    @DisplayName("an event nobody handled yet is marked")
+    void marksProcessed() {
         when(events.insertOne(any(Document.class))).thenReturn(Mono.just(InsertOneResult.acknowledged(new BsonObjectId(new ObjectId()))));
 
-        StepVerifier.create(new ProcessedEventMongoRepositoryAdapter(client, "mongodb://localhost:27017").markProcessed(UUID.randomUUID(), "e")).expectNext(true).verifyComplete();
+        StepVerifier.create(new ProcessedEventMongoRepositoryAdapter(new ServiceDatabase(client, URI)).markProcessed(UUID.randomUUID(), "e")).expectNext(true).verifyComplete();
     }
 }

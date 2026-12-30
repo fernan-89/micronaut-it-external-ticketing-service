@@ -42,7 +42,7 @@ security on, comes from the verified token.
 | connection/audit-log/retrieve | `GET /it-external-ticketing/v1/connection/{id}/audit-log/retrieve` |
 | initiate | `POST /it-external-ticketing/v1/initiate` `{"connectionId":"<uuid>","subjectType":"INCIDENT","subjectId":"<uuid>"}` (201, creates the ticket; 502 if the provider fails, the link stays `FAILED`) |
 | retrieve | `GET /it-external-ticketing/v1/{id}/retrieve` |
-| retrieve (collection) | `GET /it-external-ticketing/v1/retrieve?connectionId=&subjectType=&subjectId=&status=` |
+| retrieve (collection) | `GET /it-external-ticketing/v1/retrieve?connectionId=&subjectType=&subjectId=&status=`: comes in parts, newest first, 100 at a time and at most 500 with `limit`, the address of the next one in the `Link` header (kit ADR-018) |
 | sync/execute | `PUT /it-external-ticketing/v1/{id}/sync/execute` (creates a missing ticket, pushes the changed status and the new public comments) |
 | control/detach | `PUT /it-external-ticketing/v1/{id}/control/detach` (terminal; the provider ticket is left as it is) |
 | audit-log/retrieve | `GET /it-external-ticketing/v1/{id}/audit-log/retrieve` |

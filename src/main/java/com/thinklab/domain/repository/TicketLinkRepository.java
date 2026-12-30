@@ -4,7 +4,8 @@ import com.thinklab.domain.model.TicketLink;
 import com.thinklab.domain.model.TicketLink.LinkAuditEntry;
 import com.thinklab.domain.model.TicketLink.LinkStatus;
 import com.thinklab.domain.model.TicketLink.SubjectType;
-import reactor.core.publisher.Flux;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import reactor.core.publisher.Mono;
 
 import java.util.UUID;
@@ -26,7 +27,8 @@ public interface TicketLinkRepository {
     /** The link a provider ticket belongs to, for an inbound event. */
     Mono<TicketLink> findByExternalId(UUID connectionId, String externalId, UUID organisationId);
 
-    Flux<TicketLink> findAll(UUID organisationId, Filter filter);
+    /** One part of the list, newest first, without the audit trail of each. */
+    Mono<Page<TicketLink>> findAll(UUID organisationId, Filter filter, PageRequest part);
 
     Mono<Void> save(TicketLink link, LinkStatus expectedStatus, LinkAuditEntry auditEntry);
 
