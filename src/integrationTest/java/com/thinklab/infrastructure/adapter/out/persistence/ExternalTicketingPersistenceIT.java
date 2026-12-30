@@ -1,5 +1,9 @@
 package com.thinklab.infrastructure.adapter.out.persistence;
 
+import java.util.stream.Stream;
+import java.time.Duration;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import com.thinklab.kit.test.Containers;
 import com.mongodb.reactivestreams.client.MongoClient;
 import com.thinklab.domain.exception.DuplicateConnectionException;
@@ -161,10 +165,10 @@ class ExternalTicketingPersistenceIT implements TestPropertyProvider {
         assertEquals(Set.of(comment), stored.getSyncedCommentIds());
         assertEquals(3, stored.getAuditTrail().size());
 
-        assertEquals(Set.of(created.getId()), ids(links.findAll(organisation, new Filter(connection, SubjectType.INCIDENT, subject, LinkStatus.LINKED)).collectList().block()));
-        assertTrue(links.findAll(organisation, new Filter(null, SubjectType.PROBLEM, null, null)).collectList().block().isEmpty());
-        assertTrue(links.findAll(organisation, new Filter(null, null, null, LinkStatus.DETACHED)).collectList().block().isEmpty());
-        assertTrue(links.findAll(UUID.randomUUID(), new Filter(null, null, null, null)).collectList().block().isEmpty());
+        assertEquals(Set.of(created.getId()), ids(links.findAll(organisation, new Filter(connection, SubjectType.INCIDENT, subject, LinkStatus.LINKED), PageRequest.first()).flatMapIterable(Page::items).collectList().block()));
+        assertTrue(links.findAll(organisation, new Filter(null, SubjectType.PROBLEM, null, null), PageRequest.first()).flatMapIterable(Page::items).collectList().block().isEmpty());
+        assertTrue(links.findAll(organisation, new Filter(null, null, null, LinkStatus.DETACHED), PageRequest.first()).flatMapIterable(Page::items).collectList().block().isEmpty());
+        assertTrue(links.findAll(UUID.randomUUID(), new Filter(null, null, null, null), PageRequest.first()).flatMapIterable(Page::items).collectList().block().isEmpty());
     }
 
     private static Set<UUID> ids(List<TicketLink> found) {
@@ -200,5 +204,21 @@ class ExternalTicketingPersistenceIT implements TestPropertyProvider {
     private Set<String> indexNames(String collection) {
         return Flux.from(mongoClient.getDatabase(DATABASE).getCollection(collection).listIndexes()).map(index -> ((Document) index).getString("name"))
                 .collect(Collectors.toSet()).block();
+    }
+
+    @Test
+    @DisplayName("the list comes in parts, newest first: what is created in between repeats nothing and leaves nothing out")
+    void ticketLinksInParts() {
+        UUID organisation = UUID.randomUUID();
+        List<UUID> stored = Flux.range(0, 5).delayElements(Duration.ofMillis(5)).concatMap(i -> links.create(newLink(organisation, UUID.randomUUID(), UUID.randomUUID()))).map(TicketLink::getId).collectList().block();
+
+        Page<TicketLink> first = links.findAll(organisation, new Filter(null, null, null, null), PageRequest.of(2, null)).block();
+        links.create(newLink(organisation, UUID.randomUUID(), UUID.randomUUID())).block();
+        Page<TicketLink> second = links.findAll(organisation, new Filter(null, null, null, null), PageRequest.of(2, first.next())).block();
+        Page<TicketLink> last = links.findAll(organisation, new Filter(null, null, null, null), PageRequest.of(2, second.next())).block();
+
+        List<UUID> read = Stream.of(first, second, last).flatMap(part -> part.items().stream()).map(TicketLink::getId).toList();
+        assertEquals(stored.reversed(), read);
+        assertNull(last.next());
     }
 }

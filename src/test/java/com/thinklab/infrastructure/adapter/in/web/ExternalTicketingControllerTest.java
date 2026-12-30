@@ -26,6 +26,10 @@ import com.thinklab.domain.model.Connection.Provider;
 import com.thinklab.domain.model.TicketLink.LinkStatus;
 import com.thinklab.domain.model.TicketLink.SubjectType;
 import com.thinklab.domain.repository.TicketLinkRepository;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -121,14 +125,14 @@ class ExternalTicketingControllerTest {
         var filter = new TicketLinkRepository.Filter(connectionId, SubjectType.PROBLEM, subjectId, LinkStatus.LINKED);
         when(initiateLink.execute(tenant, request, EXECUTOR, "AGENT")).thenReturn(Mono.just(linkResponse()));
         when(retrieveLink.execute(id, tenant, "AGENT")).thenReturn(Mono.just(linkResponse()));
-        when(retrieveLinks.execute(tenant, filter, "AGENT")).thenReturn(Flux.just(linkResponse()));
+        when(retrieveLinks.execute(tenant, filter, "AGENT", PageRequest.first())).thenReturn(Mono.just(new Page<>(List.of(linkResponse()), null)));
         when(syncLink.execute(id, tenant, EXECUTOR, "AGENT")).thenReturn(Mono.just(linkResponse()));
         when(detachLink.execute(id, tenant, EXECUTOR, "AGENT")).thenReturn(Mono.empty());
         when(linkAuditLog.execute(id, tenant, "AGENT")).thenReturn(Mono.just(List.of()));
 
         StepVerifier.create(controller.initiate(tenantHeader, EXECUTOR, "AGENT", request)).assertNext(r -> assertEquals(HttpStatus.CREATED, r.getStatus())).verifyComplete();
         StepVerifier.create(controller.retrieve(id, tenantHeader, "AGENT")).assertNext(r -> assertEquals(HttpStatus.OK, r.getStatus())).verifyComplete();
-        StepVerifier.create(controller.retrieveAll(tenantHeader, "AGENT", connectionId, SubjectType.PROBLEM, subjectId, LinkStatus.LINKED)).assertNext(list -> assertEquals(1, list.size())).verifyComplete();
+        StepVerifier.create(controller.retrieveAll(HttpRequest.GET("/"), tenantHeader, "AGENT", connectionId, SubjectType.PROBLEM, subjectId, LinkStatus.LINKED, null, null).map(HttpResponse::body)).assertNext(list -> assertEquals(1, list.size())).verifyComplete();
         StepVerifier.create(controller.sync(id, tenantHeader, EXECUTOR, "AGENT")).assertNext(r -> assertEquals(HttpStatus.OK, r.getStatus())).verifyComplete();
         StepVerifier.create(controller.detach(id, tenantHeader, EXECUTOR, "AGENT")).assertNext(r -> assertEquals(HttpStatus.NO_CONTENT, r.getStatus())).verifyComplete();
         StepVerifier.create(controller.retrieveAuditLog(id, tenantHeader, "AGENT")).assertNext(list -> assertEquals(0, list.size())).verifyComplete();

@@ -25,7 +25,10 @@ import com.thinklab.application.usecase.UpdateConnectionUseCase;
 import com.thinklab.domain.model.TicketLink.LinkStatus;
 import com.thinklab.domain.model.TicketLink.SubjectType;
 import com.thinklab.domain.repository.TicketLinkRepository;
+import com.thinklab.kit.page.PageRequest;
+import com.thinklab.kit.web.PageResponse;
 import io.micronaut.core.annotation.Nullable;
+import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Body;
 import io.micronaut.http.annotation.Controller;
@@ -200,18 +203,23 @@ public class ExternalTicketingController {
         return Mono.defer(() -> retrieveLink.execute(id, UUID.fromString(tenantId), role)).map(HttpResponse::ok);
     }
 
-    /** Behavior Qualifier: {@code retrieve} (collection). {@code subjectId} answers "is this item linked, and where". */
+    /**
+     * Behavior Qualifier: {@code retrieve} (collection). {@code subjectId} answers "is this item linked, and where". Newest first, {@code limit}
+     * at a time (100, at most 500), with the next part in the {@code Link} header (kit ADR-018).
+     */
     @Get("/retrieve")
-    public Mono<List<TicketLinkResponse>> retrieveAll(
+    public Mono<HttpResponse<List<TicketLinkResponse>>> retrieveAll(
+            HttpRequest<?> request,
             @Header(TENANT_HEADER) @NotBlank String tenantId,
             @Header(ROLE_HEADER) @Nullable String role,
             @QueryValue @Nullable UUID connectionId,
             @QueryValue @Nullable SubjectType subjectType,
             @QueryValue @Nullable UUID subjectId,
-            @QueryValue @Nullable LinkStatus status
+            @QueryValue @Nullable LinkStatus status,
+            @QueryValue @Nullable Integer limit,
+            @QueryValue @Nullable String cursor
     ) {
-        return Mono.defer(() -> retrieveLinks.execute(UUID.fromString(tenantId), new TicketLinkRepository.Filter(connectionId, subjectType, subjectId, status), role)
-                .collectList());
+        return Mono.defer(() -> retrieveLinks.execute(UUID.fromString(tenantId), new TicketLinkRepository.Filter(connectionId, subjectType, subjectId, status), role, PageRequest.of(limit, cursor))).map(page -> PageResponse.of(request, page));
     }
 
     /** Behavior Qualifier: {@code sync/execute}. Retries a ticket that was never created, or pushes the status and public comments that changed. */

@@ -25,6 +25,8 @@ import com.thinklab.infrastructure.adapter.out.persistence.entity.ConnectionDocu
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument.TicketLinkPersistenceMapper;
 import com.thinklab.kit.data.ServiceDatabase;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import org.bson.BsonDocument;
 import org.bson.BsonObjectId;
 import org.bson.Document;
@@ -43,6 +45,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Answers.RETURNS_SELF;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -94,7 +97,7 @@ class MongoAdaptersTest {
     }
 
     private <T> void finds(MongoCollection<T> collection, java.util.function.Function<Object, T> toDocument, Object... found) {
-        FindPublisher<T> publisher = mock(FindPublisher.class);
+        FindPublisher<T> publisher = mock(FindPublisher.class, RETURNS_SELF);
         when(collection.find(any(Bson.class))).thenReturn(publisher);
         when(publisher.first()).thenReturn(publisher);
         doAnswer(invocation -> {
@@ -181,8 +184,8 @@ class MongoAdaptersTest {
         StepVerifier.create(adapter.create(link)).expectNext(link).verifyComplete();
         StepVerifier.create(adapter.findById(link.getId(), org)).assertNext(found -> assertEquals(link.getId(), found.getId())).verifyComplete();
         StepVerifier.create(adapter.findByExternalId(link.getConnectionId(), "ITSM-1", org)).expectNextCount(1).verifyComplete();
-        StepVerifier.create(adapter.findAll(org, new Filter(UUID.randomUUID(), SubjectType.INCIDENT, UUID.randomUUID(), LinkStatus.LINKED))).expectNextCount(1).verifyComplete();
-        StepVerifier.create(adapter.findAll(org, new Filter(null, null, null, null))).expectNextCount(1).verifyComplete();
+        StepVerifier.create(adapter.findAll(org, new Filter(UUID.randomUUID(), SubjectType.INCIDENT, UUID.randomUUID(), LinkStatus.LINKED), PageRequest.first()).flatMapIterable(Page::items)).expectNextCount(1).verifyComplete();
+        StepVerifier.create(adapter.findAll(org, new Filter(null, null, null, null), PageRequest.first()).flatMapIterable(Page::items)).expectNextCount(1).verifyComplete();
 
         ArgumentCaptor<Bson> filter = ArgumentCaptor.forClass(Bson.class);
         verify(links, times(4)).find(filter.capture());

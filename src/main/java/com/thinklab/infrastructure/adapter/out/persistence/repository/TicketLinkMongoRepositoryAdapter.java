@@ -12,13 +12,16 @@ import com.thinklab.domain.repository.TicketLinkRepository;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument.AuditEntryDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.TicketLinkDocument.TicketLinkPersistenceMapper;
+import com.thinklab.kit.data.ListOrder;
 import com.thinklab.kit.data.MongoFailures;
+import com.thinklab.kit.data.MongoPages;
 import com.thinklab.kit.data.ServiceDatabase;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import jakarta.inject.Singleton;
 import org.bson.conversions.Bson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Instant;
@@ -36,6 +39,7 @@ public class TicketLinkMongoRepositoryAdapter implements TicketLinkRepository {
 
     private static final Logger log = LoggerFactory.getLogger(TicketLinkMongoRepositoryAdapter.class);
     static final String COLLECTION_NAME = "ticket_links";
+    static final ListOrder<TicketLinkDocument> NEWEST_FIRST = ListOrder.descending("createdAt", TicketLinkDocument::getCreatedAt, TicketLinkDocument::getId);
     private static final String FIELD_ID = "_id";
     private static final String FIELD_ORGANISATION = "organisationId";
     private static final String FIELD_STATUS = "status";
@@ -72,7 +76,7 @@ public class TicketLinkMongoRepositoryAdapter implements TicketLinkRepository {
     }
 
     @Override
-    public Flux<TicketLink> findAll(UUID organisationId, Filter filter) {
+    public Mono<Page<TicketLink>> findAll(UUID organisationId, Filter filter, PageRequest part) {
         List<Bson> filters = new ArrayList<>();
         filters.add(Filters.eq(FIELD_ORGANISATION, organisationId));
         if (filter.connectionId() != null) {
@@ -87,7 +91,7 @@ public class TicketLinkMongoRepositoryAdapter implements TicketLinkRepository {
         if (filter.status() != null) {
             filters.add(Filters.eq(FIELD_STATUS, filter.status().name()));
         }
-        return Flux.from(getCollection().find(Filters.and(filters))).map(TicketLinkPersistenceMapper::toDomain);
+        return MongoPages.read(getCollection(), Filters.and(filters), NEWEST_FIRST, part, "auditTrail").map(page -> page.map(TicketLinkPersistenceMapper::toDomain));
     }
 
     @Override

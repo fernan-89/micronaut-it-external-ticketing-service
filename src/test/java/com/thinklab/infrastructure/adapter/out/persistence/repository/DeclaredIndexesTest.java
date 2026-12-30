@@ -34,7 +34,7 @@ class DeclaredIndexesTest {
         TicketLinkIndexes declared = new TicketLinkIndexes();
 
         assertEquals(TicketLinkMongoRepositoryAdapter.COLLECTION_NAME, declared.collection());
-        assertEquals(List.of("organisationId_1_connectionId_1_subjectType_1_subjectId_1", "organisationId_1_connectionId_1_externalId_1", "organisationId_1_status_1"), names(declared, index -> true));
+        assertEquals(List.of("organisationId_1_connectionId_1_subjectType_1_subjectId_1", "organisationId_1_connectionId_1_externalId_1", "organisationId_1_status_1", "organisationId_1_createdAt_-1__id_-1"), names(declared, index -> true));
         assertEquals(List.of("organisationId_1_connectionId_1_subjectType_1_subjectId_1", "organisationId_1_connectionId_1_externalId_1"), names(declared, index -> index.getOptions().isUnique()));
         assertEquals(List.of("organisationId_1_connectionId_1_externalId_1"), names(declared, index -> index.getOptions().getPartialFilterExpression() != null));
     }

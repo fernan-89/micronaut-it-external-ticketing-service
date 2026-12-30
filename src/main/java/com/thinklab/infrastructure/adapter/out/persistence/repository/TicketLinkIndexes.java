@@ -29,6 +29,7 @@ public class TicketLinkIndexes implements DeclaredIndexes {
                 new IndexModel(Indexes.ascending("organisationId", "connectionId", "externalId"),
                         new IndexOptions().name("organisationId_1_connectionId_1_externalId_1")
                                 .unique(true).partialFilterExpression(new Document("externalId", new Document("$type", "string")))),
-                new IndexModel(Indexes.ascending("organisationId", "status"), new IndexOptions().name("organisationId_1_status_1")));
+                new IndexModel(Indexes.ascending("organisationId", "status"), new IndexOptions().name("organisationId_1_status_1")),
+                TicketLinkMongoRepositoryAdapter.NEWEST_FIRST.index("organisationId"));
     }
 }

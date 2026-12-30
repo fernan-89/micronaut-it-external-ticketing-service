@@ -3,10 +3,11 @@ package com.thinklab.application.usecase;
 import com.thinklab.application.dto.response.TicketLinkResponse;
 import com.thinklab.application.mapper.TicketLinkMapper;
 import com.thinklab.domain.repository.TicketLinkRepository;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.UUID;
@@ -23,11 +24,11 @@ public class RetrieveTicketLinksUseCase {
         this.linkRepository = linkRepository;
     }
 
-    public Flux<TicketLinkResponse> execute(UUID organisationId, TicketLinkRepository.Filter filter, String role) {
+    public Mono<Page<TicketLinkResponse>> execute(UUID organisationId, TicketLinkRepository.Filter filter, String role, PageRequest part) {
         log.info("[USE CASE] Retrieving TicketLinks for organisation: {}", organisationId);
 
         return Mono.fromRunnable(() -> IntegrationAccess.requireStaff(role, "list ticket links"))
-                .thenMany(Flux.defer(() -> linkRepository.findAll(organisationId, filter)))
-                .map(TicketLinkMapper::toResponse);
+                .then(Mono.defer(() -> linkRepository.findAll(organisationId, filter, part)))
+                .map(page -> page.map(TicketLinkMapper::toResponse));
     }
 }
